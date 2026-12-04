@@ -69,7 +69,7 @@ def test_combined_summary():
     _fill(j, us, "BUY", "KO", "코카콜라", 1, 90.0, "2026-11-06T00:30:00+09:00")
     _fill(j, us, "SELL", "KO", "코카콜라", 1, 95.0, "2026-11-11T00:30:00+09:00")     # 뉴욕 11/10
     t = runner.combined_summary(cfg, date(2026, 11, 10))
-    assert "통합 마감 요약 (11/10)" in t and "매수 1건 · 매도 2건" in t, t
+    assert "국내 + 미국 합계 (11/10" in t and "매수 1건 · 매도 2건" in t, t
     line = [x for x in t.splitlines() if "실현 손익" in x][0]
     assert "국내" in line and "미국 $" in line and "≈" in line, line
 

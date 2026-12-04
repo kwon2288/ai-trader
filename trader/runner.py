@@ -232,12 +232,12 @@ def close_summary(base: Config, market: str, at=None, force: bool = False) -> bo
         lines.append(f" · {p['name']} {p['qty']}주 {p['pnl_pct']:+.1f}%")
     if ai["calls"]:
         lines.append(f"AI: {ai['calls']}회 · ${ai['usd']:.3f}")
-    notify.send(cfg, "daily", "\n".join(lines))
-    if market == "us" and base.us_enabled:            # 미국 마감이 그 거래일의 마지막 → 국내+미국 통합 요약도 한 번
+    if market == "us" and base.us_enabled:            # 미국 마감이 그 거래일의 마지막 → 국내+미국 합계를 같은 메시지 아래에
         try:
-            notify.send(cfg, "daily", combined_summary(base, now.date()))
+            lines += ["", "─" * 12, combined_summary(base, now.date())]
         except Exception as e:  # noqa: BLE001
             log.warning("통합 마감 요약 실패: %s", e)
+    notify.send(cfg, "daily", "\n".join(lines))
     return True
 
 
@@ -256,7 +256,7 @@ def combined_summary(base: Config, day) -> str:
     rk = ledger.period(j, kr.ledger, day, day, ledger.costs_of(kr))
     ru = ledger.period(ju, us.ledger, day, day, ledger.costs_of(us))
     won = lambda v: f"{v:+,.0f}원"                                     # noqa: E731
-    lines = [f"📊 🌐 통합 마감 요약 ({day:%m/%d})",
+    lines = [f"🌐 국내 + 미국 합계 ({day:%m/%d} · 원화)",
              f"오늘 주문: 매수 {rk['buys'] + ru['buys']}건 · 매도 {rk['n'] + ru['n']}건",
              f"오늘 실현 손익: {won(rk['pnl_krw'] + ru['pnl_krw'])}"
              f" (국내 {won(rk['pnl_krw'])} · 미국 {us.money(ru['pnl'])} ≈ {won(ru['pnl_krw'])})"]

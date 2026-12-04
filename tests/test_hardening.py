@@ -181,6 +181,30 @@ def test_close_summary():
         notify.enabled, notify.channels, notify.send, runner.refresh_balance = o_en, o_ch, o_send, o_rb
 
 
+def test_us_close_summary_one_message_with_combined():
+    """미국 마감 요약 + 국내·미국 합계는 메시지 하나로 (따로 오면 헷갈림)."""
+    from trader import notify, runner
+    cfg = tb.make_cfg(Path(tempfile.mkdtemp()))
+    cfg.us = {"enabled": True, "total_usd": 200, "symbols": ["KO"]}
+    sent = []
+    o_en, o_ch, o_send, o_rb = notify.enabled, notify.channels, notify.send, runner.refresh_balance
+    notify.enabled = lambda c, k: True
+    notify.channels = lambda dd: ["telegram"]
+    notify.send = lambda c, k, t, force=False: sent.append(t)
+    runner.refresh_balance = lambda base, mk: {}
+    ny = ZoneInfo("America/New_York")
+    try:
+        us = runner.market_cfg(cfg, "us")
+        Journal(us.db_path).add_log(us.ledger, "trade", "timer", "x")
+        today = datetime.now(ny)
+        if today.weekday() < 5:
+            assert runner.close_summary(cfg, "us", today.replace(hour=16, minute=15))
+            assert len(sent) == 1
+            assert "🇺🇸 미국 오늘 마감 요약" in sent[0] and "🌐 국내 + 미국 합계" in sent[0]
+    finally:
+        notify.enabled, notify.channels, notify.send, runner.refresh_balance = o_en, o_ch, o_send, o_rb
+
+
 def test_timer_state_and_enable_route():
     from trader import schedule
     import subprocess
