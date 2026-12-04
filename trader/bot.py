@@ -761,7 +761,19 @@ class Bot:
                                       {"_provider": "규칙", "decisions": []})
                     return self._out()
             if not sig:
-                why = "" if can_buy else " (매수 여력·빈 자리 없음 → 매도 신호만 확인)"
+                if can_buy:
+                    why = ""
+                elif self.no_buy_reason:                   # 시장 필터·하루 손실 한도 등 — 진짜 이유를 그대로
+                    r = self.no_buy_reason
+                    if r.startswith("시장 필터"):
+                        r = "시장 필터 — 지수 확인 실패" if "확인 실패" in r else "시장 필터 — 지수가 200일선 아래"
+                    elif r.startswith("하루 손실 한도"):
+                        r = r.split(" (")[0]
+                    why = f" (매수 중지: {r} → 매도 신호만 확인)"
+                elif len(held) >= cfg.max_positions:
+                    why = f" (보유 {len(held)}/{cfg.max_positions}종목으로 빈 자리 없음 → 매도 신호만 확인)"
+                else:
+                    why = " (살 수 있는 현금 부족 → 매도 신호만 확인)"
                 self.say(f"📏 규칙 신호 없음{why} — AI 호출 생략 ({len(candidates)}종목 확인, 토큰 0)")
                 self.j.finish_run(run_id, "규칙 신호 없음 — AI 호출 생략",
                                   {"_provider": "규칙 필터", "decisions": []})

@@ -26,6 +26,18 @@ def test_live_filter_blocks_when_index_unknown():
     assert br.orders == [] and "지수 확인 실패" in out
 
 
+def test_no_signal_message_names_market_filter():
+    """시장 필터로 막힌 날 ‘규칙 신호 없음’ 줄이 진짜 이유(200일선)를 말한다 — ‘매수 여력·빈 자리 없음’ 아님."""
+    _, br, _, bot = tb.setup(decisions=[], ai_hybrid=True, strategy={"market_filter": True})
+    orig = strategy.regime
+    strategy.regime = lambda broker, cfg: (False, "지수 89,570 < 200일선 101,824")
+    try:
+        out = bot.run(force=True)
+    finally:
+        strategy.regime = orig
+    assert "매수 중지: 시장 필터 — 지수가 200일선 아래" in out and "빈 자리 없음" not in out
+
+
 def test_backtest_filter_fail_closed_and_warns():
     cfg = tb.make_cfg(Path(tempfile.mkdtemp()), total_krw=1_000_000, max_per_position_krw=300_000)
     cfg.costs = {"kr_fee_pct": 0, "kr_sell_tax_pct": 0}
