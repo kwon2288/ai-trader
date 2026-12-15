@@ -693,6 +693,8 @@ class Bot:
         self.no_buy_reason = None
         if sg["market_filter"]:
             ok, why = strategy.regime(self.broker, cfg)
+            if ok and "반등 확인" in why:
+                self.say(f"🚦 시장 필터 — {why}")
             if ok is False:
                 self.no_buy_reason = f"시장 필터 — {why}"
                 self.say(f"🚦 {self.no_buy_reason} → 오늘은 새로 사지 않아요")

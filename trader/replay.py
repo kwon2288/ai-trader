@@ -77,7 +77,7 @@ def run(cfg, broker, progress=None) -> dict:
     sg = strategy.settings(cfg)
     data, names, bench, _core = backtest.prepare(cfg, broker, days + 90, codes, strategy.BENCH[cfg.market][0],
                                                  progress=progress)
-    res = backtest.run(cfg, data, names, bench=bench, market_filter=sg["market_filter"], signal_mode=sg["signal"],
+    res = backtest.run(cfg, data, names, bench=bench, market_filter=strategy.filter_mode(sg), signal_mode=sg["signal"],
                        max_hold=sg["max_hold_days"], guard=strategy.guard_opts(sg), stop_atr=sg["stop_atr"],
                        slip_pct=costs_of(cfg)["slip_pct"], date_from=start.replace("-", ""))
     bt_buys = [{"code": t["code"], "name": t["name"], "day": t["buy_date"], "price": t["buy"]} for t in res["trades"]]

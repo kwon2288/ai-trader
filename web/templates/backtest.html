@@ -6,14 +6,14 @@
 {% set cur = c.currency %}
 
 {% macro stop_txt(x) %}{{ ('%g'|format(x.stop_atr) ~ '×ATR') if x.stop_atr else (x.stop ~ '%') }}{% endmacro %}
-{% macro cond(x, kind) %}{% if kind == 'short' %}{{ modes.get(x.signal, x.signal) }} · {% endif %}손절 {{ stop_txt(x) }} · 익절 +{{ x.take }}%{% if kind == 'short' %} · 최대 {{ (x.max_hold ~ '일') if x.max_hold else '제한 없음' }}{% else %} · 보유 {{ x.min_hold }}일{% endif %}{{ ' · 필터' if x.market_filter }}{{ ' · 보호' if x.guard }}{{ (' · 코어 ' ~ x.core_pct ~ '%') if x.core_pct }}{% endmacro %}
+{% macro cond(x, kind) %}{% if kind == 'short' %}{{ modes.get(x.signal, x.signal) }} · {% endif %}손절 {{ stop_txt(x) }} · 익절 +{{ x.take }}%{% if kind == 'short' %} · 최대 {{ (x.max_hold ~ '일') if x.max_hold else '제한 없음' }}{% else %} · 보유 {{ x.min_hold }}일{% endif %}{{ (' · 필터+반등' if x.market_filter == 'rebound' else ' · 필터') if x.market_filter }}{{ ' · 보호' if x.guard }}{{ (' · 코어 ' ~ x.core_pct ~ '%') if x.core_pct }}{% endmacro %}
 {% macro apply_form(x, label='적용', big=False) %}
 <form method="post" action="{{ url_for('strategy_apply') }}" class="inline"
       onsubmit="return confirm('이 조건을 {{ '미국' if market == 'us' else '국내' }} 실제 설정에 적용할까요? (다음 실행부터)')">
   <input type="hidden" name="stop" value="{{ x.stop }}"><input type="hidden" name="take" value="{{ x.take }}">
   <input type="hidden" name="stop_atr" value="{{ x.stop_atr or 0 }}">
   <input type="hidden" name="min_hold" value="{{ x.min_hold }}"><input type="hidden" name="core_pct" value="{{ x.core_pct }}">
-  <input type="hidden" name="market_filter" value="{{ '1' if x.market_filter else '0' }}">
+  <input type="hidden" name="market_filter" value="{{ 'rebound' if x.market_filter == 'rebound' else ('1' if x.market_filter else '0') }}">
   {% if x.guard is defined %}<input type="hidden" name="guard" value="{{ '1' if x.guard else '0' }}">{% endif %}
   <input type="hidden" name="market" value="{{ market }}">
   <input type="hidden" name="signal" value="{{ x.signal or 'trend' }}"><input type="hidden" name="max_hold" value="{{ x.max_hold or 0 }}">
@@ -37,7 +37,7 @@
       <button class="btn" {{ 'disabled' if busy }}>🧪 지금 설정 그대로 돌려 보기</button>
       {% if busy and job.kind == 'backtest' %}<span class="badge b-warn" id="busy">⏳ 실행 중 {{ job.get('progress', '') }}</span>{% endif %}
     </div>
-    <div class="mute sm" style="margin-top:6px">좋은 조건 찾기 = 단기 매매 비교 {{ n_short }}개 조합 (신호 4종 × 손절 · 익절 · 최대 보유 · 시장 필터 · 보호 규칙). 5년이면 2~4분.</div>
+    <div class="mute sm" style="margin-top:6px">좋은 조건 찾기 = 단기 매매 비교 {{ n_short }}개 조합 (신호 4종 × 손절 · 익절 · 최대 보유 · 시장 필터 끔/켬/반등 확인 · 보호 규칙). 5년이면 3~6분.</div>
 
     <details style="margin-top:10px"><summary>조건 직접 바꾸기 · 종목 · 코어 포함 비교</summary>
       <div class="mute sm" style="margin:6px 0">처음엔 지금 설정값이 들어 있어요. 바꾸고 ‘지금 설정 그대로 돌려 보기’를 누르면 이 값으로 돌려요 (실제 설정은 안 바뀜).</div>
@@ -60,6 +60,9 @@
       <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--fg)">
         <input type="checkbox" name="market_filter" style="width:auto" {{ 'checked' if sg.market_filter }}>
         시장 필터 — 지수가 200일선 아래면 새로 사지 않기</label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--fg)">
+        <input type="checkbox" name="rebound" style="width:auto" {{ 'checked' if sg.rebound }}>
+        └ 반등 확인 — 200일선 아래여도 지수가 20일선 위로 올라오면 사기 (시장 필터를 켰을 때만)</label>
       <label style="display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--fg)">
         <input type="checkbox" name="guard" style="width:auto" {{ 'checked' if sg.guard }}>
         보호 규칙 — 추격 매수 차단 · 재매수 대기 · 돌파 실패 정리 · 이익 보호</label>
@@ -151,7 +154,7 @@
 {% if r %}
 <div class="card">
   <h2>지금 설정 결과 <span class="mute" style="font-weight:normal;font-size:13px">{{ r.start[:4] }}.{{ r.start[4:6] }} ~ {{ r.end[:4] }}.{{ r.end[4:6] }} · {{ r.ts[5:16].replace('T', ' ') }}</span></h2>
-  <div class="mute sm" style="margin-bottom:6px">{% if r.signal is defined %}{{ modes.get(r.signal, r.signal) }} · {% endif %}손절 {{ stop_txt(r) }} · 익절 +{{ r.take }}%{% if r.max_hold %} · 최대 {{ r.max_hold }}일{% endif %}{% if r.market_filter %} · 시장 필터{% endif %}{% if r.guard %} · 보호 규칙{% endif %}{% if r.core_pct %} · 코어 {{ r.core_pct }}%{% endif %} · {{ r.symbols }}종목</div>
+  <div class="mute sm" style="margin-bottom:6px">{% if r.signal is defined %}{{ modes.get(r.signal, r.signal) }} · {% endif %}손절 {{ stop_txt(r) }} · 익절 +{{ r.take }}%{% if r.max_hold %} · 최대 {{ r.max_hold }}일{% endif %}{% if r.market_filter %} · 시장 필터{{ ' + 반등 확인' if r.market_filter == 'rebound' }}{% endif %}{% if r.guard %} · 보호 규칙{% endif %}{% if r.core_pct %} · 코어 {{ r.core_pct }}%{% endif %} · {{ r.symbols }}종목</div>
   <div class="stats">
     <div class="stat"><div class="k">봇 전략 수익률</div><div class="v">{{ pct(r.return_pct) }}</div>
       <div class="mute">{{ ('+' if r.pnl >= 0 else '') ~ num(r.pnl, cur) }}</div></div>

@@ -161,7 +161,10 @@
       <div><label for="{{ mk }}_take">익절 (%)</label><input id="{{ mk }}_take" name="{{ mk }}_take" value="{{ '%g'|format(v.take) }}" inputmode="decimal"></div>
       <div><label style="display:flex;gap:8px;align-items:center;color:var(--fg)">
         <input type="checkbox" name="{{ mk }}_market_filter" style="width:auto" {{ 'checked' if v.market_filter }}>
-        시장 필터 ({{ 'KODEX 200' if mk == 'kr' else 'SPY' }} 200일선 아래면 새로 안 삼)</label></div>
+        시장 필터 ({{ 'KODEX 200' if mk == 'kr' else 'SPY' }} 200일선 아래면 새로 안 삼)</label>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:4px;color:var(--fg);font-size:13px">
+        <input type="checkbox" name="{{ mk }}_rebound" style="width:auto" {{ 'checked' if v.rebound }}>
+        └ 반등 확인 (200일선 아래여도 20일선 위면 삼)</label></div>
       <div><label style="display:flex;gap:8px;align-items:center;color:var(--fg)">
         <input type="checkbox" name="{{ mk }}_guard" style="width:auto" {{ 'checked' if v.guard }}>
         보호 규칙 (추격 매수 차단 · 돌파 실패 정리 · 이익 보호 · 재매수 대기)</label></div>

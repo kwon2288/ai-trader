@@ -26,7 +26,7 @@ def fingerprint(cfg) -> dict:
     used = (["claude", "gemini", "openai"] if prov == "consensus" else [prov]) if prov != "rules" else []
     fp = {"signal": sg["signal"], "stop": float(cfg.stop_loss_pct), "stop_atr": sg["stop_atr"],
           "take": float(cfg.take_profit_pct), "min_hold": int(cfg.min_hold_days), "max_hold": sg["max_hold_days"],
-          "market_filter": sg["market_filter"], "core_pct": sg["core_pct"], "rule_sell": sg["rule_sell"],
+          "market_filter": strategy.filter_mode(sg), "core_pct": sg["core_pct"], "rule_sell": sg["rule_sell"],
           "guard": sg["guard"], "ai": prov, "hybrid": bool(cfg.ai_hybrid) if prov != "rules" else False,
           "models": {p: cfg.ai_models.get(p) for p in used}, "min_conf": float(cfg.min_confidence)}
     if sg["guard"]:
@@ -53,7 +53,7 @@ def label(fp: dict) -> str:
     if fp.get("max_hold"):
         parts.append(f"최대 {fp['max_hold']}일")
     if fp.get("market_filter"):
-        parts.append("시장 필터")
+        parts.append("시장 필터 + 반등 확인" if fp["market_filter"] == "rebound" else "시장 필터")
     if fp.get("core_pct"):
         parts.append(f"코어 {fp['core_pct']}%")
     if fp.get("guard"):

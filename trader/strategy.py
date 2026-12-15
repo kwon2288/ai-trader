@@ -2,6 +2,7 @@
 
 config [strategy]
   market_filter = false   # 지수(국내 KODEX 200, 미국 SPY)가 200일선 아래면 새로 사지 않음 (매도·손절은 그대로)
+  rebound = false         #   + 반등 확인: 200일선 아래여도 지수가 20일선 위로 올라오면 매수 허용 (시장 필터를 켰을 때만)
   core_pct = 0            # 예산 중 이 비율(%)은 코어 ETF 를 사서 계속 보유 (봇 매매·손절 대상 아님)
   core_kr = "069500"      # 국내 코어 ETF (KODEX 200)
   core_us = "SPYM"        # 미국 코어 ETF (S&P 500)
@@ -17,16 +18,17 @@ config [strategy]
   stop_atr = 0            # 손절을 ‘평소 하루 변동폭(ATR14) × 이 배수’로 (0 = 고정 % 손절, 시장별). 2~15% 사이로 제한
 
 config [strategy.kr] / [strategy.us] — 시장별로 따로 (없으면 위 [strategy] 값)
-  signal · max_hold_days · market_filter · stop_loss_pct · take_profit_pct · min_hold_days · guard · late_buy · stop_atr
+  signal · max_hold_days · market_filter · rebound · stop_loss_pct · take_profit_pct · min_hold_days · guard · late_buy · stop_atr
 """
 from __future__ import annotations
 
 BENCH = {"kr": ("069500", "KODEX 200 (코스피200)"), "us": ("SPY", "SPY (S&P 500)")}
 CORE_DEFAULT = {"kr": "069500", "us": "SPYM"}
 MA_LONG = 200
+MA_SHORT = 20           # 반등 확인용
 
 
-MARKET_KEYS = ("signal", "max_hold_days", "market_filter", "stop_loss_pct", "take_profit_pct", "min_hold_days",
+MARKET_KEYS = ("signal", "max_hold_days", "market_filter", "rebound", "stop_loss_pct", "take_profit_pct", "min_hold_days",
                "guard", "late_buy", "stop_atr")
 GUARD_DEFAULT = {"chase_max_ret5": 12.0, "protect_at_pct": 5.0, "trail_pct": 5.0, "reentry_days": 5.0}
 ATR_STOP_MIN, ATR_STOP_MAX = 2.0, 15.0     # ATR 손절 폭의 하한·상한 (%)
@@ -66,7 +68,8 @@ def settings(cfg) -> dict:
         stop_atr = max(0.0, min(10.0, float(s.get("stop_atr", 0) or 0)))
     except (TypeError, ValueError):
         stop_atr = 0.0
-    return {"market_filter": bool(s.get("market_filter", False)), "core_pct": core, "stop_atr": stop_atr,
+    mf = bool(s.get("market_filter", False))
+    return {"market_filter": mf, "rebound": mf and bool(s.get("rebound", False)), "core_pct": core, "stop_atr": stop_atr,
             "guard": bool(s.get("guard", True)), "late_buy": bool(s.get("late_buy", True)), **nums,
             "signal": sig if sig in MODES else "trend", "max_hold_days": max_hold,
             "rule_sell": rule_sell if rule_sell in ("direct", "ai") else "direct",
@@ -74,14 +77,29 @@ def settings(cfg) -> dict:
             else str(s.get(f"core_{mk}") or CORE_DEFAULT[mk]).strip()}
 
 
-def regime_from_bars(bars: list[dict]) -> tuple[bool | None, str]:
-    """지수 일봉으로 시장 상태 판단. (매수 허용?, 설명) — 데이터가 모자라면 (None, 사유)."""
+def filter_mode(sg: dict):
+    """설정의 시장 필터 방식 → False(끔) · True(200일선) · "rebound"(200일선 + 20일선 반등 확인). 백테스트 격자와 같은 값."""
+    if not sg.get("market_filter"):
+        return False
+    return "rebound" if sg.get("rebound") else True
+
+
+def regime_from_bars(bars: list[dict], rebound: bool = False) -> tuple[bool | None, str]:
+    """지수 일봉으로 시장 상태 판단. (매수 허용?, 설명) — 데이터가 모자라면 (None, 사유).
+    rebound: 200일선 아래여도 종가가 20일선 위면 허용 (하락 뒤 반등이 시작된 것으로 봄)."""
     closes = [b["close"] for b in bars if b.get("close")]
     if len(closes) < MA_LONG:
         return None, f"지수 데이터 {len(closes)}일 — 200일선 계산 불가"
     ma = sum(closes[-MA_LONG:]) / MA_LONG
-    ok = closes[-1] >= ma
-    return ok, f"지수 {closes[-1]:,.2f} {'≥' if ok else '<'} 200일선 {ma:,.2f}"
+    if closes[-1] >= ma:
+        return True, f"지수 {closes[-1]:,.2f} ≥ 200일선 {ma:,.2f}"
+    txt = f"지수 {closes[-1]:,.2f} < 200일선 {ma:,.2f}"
+    if rebound:
+        ma20 = sum(closes[-MA_SHORT:]) / MA_SHORT
+        if closes[-1] >= ma20:
+            return True, f"{txt} · 20일선 {ma20:,.2f} 위로 반등 → 반등 확인으로 매수 허용"
+        return False, f"{txt} · 20일선 {ma20:,.2f} 아래 (반등 확인 전)"
+    return False, txt
 
 
 def regime(broker, cfg) -> tuple[bool | None, str]:
@@ -92,7 +110,7 @@ def regime(broker, cfg) -> tuple[bool | None, str]:
         bars = backtest.load_bars(broker, code, MA_LONG + 30, Path(cfg.data_dir) / "bars" / cfg.market)
     except Exception as e:  # noqa: BLE001
         return None, f"지수 조회 실패: {e}"
-    return regime_from_bars(bars)
+    return regime_from_bars(bars, rebound=settings(cfg)["rebound"])
 
 
 def guard_opts(sg: dict, on: bool | None = None) -> dict | None:

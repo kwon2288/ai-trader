@@ -36,7 +36,7 @@ def _run_backtest(market: str, p: dict) -> None:
                       f"{len(r['rows'])}개 조합 ({r['seconds']}초)" + (
                 f" — 추천: {label(best['signal'])} · 손절 {(str(best['stop_atr']) + '×ATR') if best.get('stop_atr') else str(best['stop']) + '%'} · 익절 +{best['take']}% · "
                 f"보유 {best['min_hold']}~{best['max_hold'] or '∞'}일 · "
-                f"시장필터 {'켬' if best['market_filter'] else '끔'} · 코어 {best['core_pct']}% → 수익률 "
+                f"시장필터 {'켬+반등' if best['market_filter'] == 'rebound' else ('켬' if best['market_filter'] else '끔')} · 코어 {best['core_pct']}% → 수익률 "
                 f"{best['return_pct']:+.2f}% (낙폭 {best['mdd_pct']}%)"
                 + (f", 뒤 기간 {best['oos_return_pct']:+.2f}%" if "oos_return_pct" in best else "") if best else "")
                 + (f"\n앞/뒤 기간 검증: 상위 {r['validation']['top']}개 중 뒤 기간 플러스 "
@@ -108,7 +108,8 @@ def backtest_page():
         sweep = bool(kind)
         err = webapp._start_job("backtest", m, {"days": days, "stop": stop, "take": take, "symbols": syms, "sweep": sweep,
                                          "kind": kind or "full", "min_hold": min_hold, "signal": signal,
-                                         "max_hold": max_hold, "market_filter": bool(f.get("market_filter")),
+                                         "max_hold": max_hold,
+                                         "market_filter": ("rebound" if f.get("rebound") else True) if f.get("market_filter") else False,
                                          "core_pct": core_pct, "guard": bool(f.get("guard")), "stop_atr": stop_atr})
         n = backtest.grid_size(backtest.GRIDS[kind]) if kind else 0
         flash(err or (f"🔍 {'단기 매매' if kind == 'short' else '자동'} 비교를 시작했어요 — {len(syms)}종목 × 조합 {n}개, "
@@ -137,6 +138,13 @@ def _replay(c):
     return replay.load(c.data_dir, c.market)
 
 
+def _mf(v):
+    """폼의 시장 필터 값 → False · True · "rebound"."""
+    if v == "rebound":
+        return "rebound"
+    return v in ("1", "on", "true", "True")
+
+
 def _market_values(f, p: str) -> tuple[dict | None, str | None]:
     """폼에서 시장별 전략 값 (p = 'kr_' / 'us_'). (값, 오류)"""
     from trader.signals import MODES
@@ -145,6 +153,7 @@ def _market_values(f, p: str) -> tuple[dict | None, str | None]:
              "stop_loss_pct": float(f.get(p + "stop")), "take_profit_pct": float(f.get(p + "take")),
              "min_hold_days": int(float(f.get(p + "min_hold", 0) or 0)),
              "market_filter": f.get(p + "market_filter") in ("1", "on", "true", "True"),
+             "rebound": f.get(p + "rebound") in ("1", "on", "true", "True"),
              "guard": f.get(p + "guard") in ("1", "on", "true", "True"),
              "late_buy": f.get(p + "late_buy") in ("1", "on", "true", "True"),
              "core_pct": int(float(f.get(p + "core_pct", 0) or 0)),
@@ -227,8 +236,8 @@ def strategy_apply():
     text = webapp.CONFIG_PATH.read_text(encoding="utf-8")
     vals = {"signal": signal, "max_hold_days": max_hold, "stop_loss_pct": stop,
             "take_profit_pct": take, "min_hold_days": hold,
-            "market_filter": f.get("market_filter") in ("1", "on", "true", "True"), "core_pct": core,
-            "stop_atr": stop_atr}
+            "market_filter": bool(_mf(f.get("market_filter"))), "rebound": _mf(f.get("market_filter")) == "rebound",
+            "core_pct": core, "stop_atr": stop_atr}
     if f.get("guard") in ("0", "1"):                   # 자동 비교 줄의 보호 규칙 끔/켬도 함께 적용
         vals["guard"] = f.get("guard") == "1"
     text = _write_market(text, mk, vals)
@@ -243,10 +252,10 @@ def strategy_apply():
     c = webapp.cfg()
     Journal(c.db_path).add_log(c.for_market(mk).ledger, "strategy", "web",
                                f"{'국내' if mk == 'kr' else '미국'} 전략 적용: {label(signal)} · 최대 보유 {max_hold or '제한 없음'}{'일' if max_hold else ''} · 손절 {stop_txt} · 익절 +{take}% · 최소 보유 {hold}일 · 시장필터 "
-                               f"{'켬' if f.get('market_filter') in ('1', 'on', 'true', 'True') else '끔'} · 코어 {core}%"
+                               f"{({'rebound': '켬+반등 확인'}.get(f.get('market_filter')) or ('켬' if _mf(f.get('market_filter')) else '끔'))} · 코어 {core}%"
                                + (f" · 보호 규칙 {'켬' if vals['guard'] else '끔'}" if "guard" in vals else ""))
     flash(f"적용했어요: {label(signal)} · 최대 보유 {str(max_hold) + '일' if max_hold else '제한 없음'} · 손절 {stop_txt} · 익절 +{take}% · 최소 보유 {hold}일 · 시장 필터 "
-          f"{'켬' if f.get('market_filter') in ('1', 'on', 'true', 'True') else '끔'} · 코어 {core}%"
+          f"{({'rebound': '켬+반등 확인'}.get(f.get('market_filter')) or ('켬' if _mf(f.get('market_filter')) else '끔'))} · 코어 {core}%"
           f"{(' · 보호 규칙 ' + ('켬' if vals['guard'] else '끔')) if 'guard' in vals else ''} — "
           f"{'국내' if mk == 'kr' else '미국'}에 적용, 다음 실행부터", "ok")
     return redirect(request.referrer or url_for("settings"))

@@ -44,19 +44,24 @@ def load_bars(broker, code: str, days: int, cache_dir: Path) -> list[dict]:
     return bars
 
 
-def _regime_map(bench: list[dict] | None) -> dict[str, bool]:
-    """날짜 → 지수 종가가 200일선 이상인지 (그날 종가 기준, 다음 날 매수에 적용)."""
+def _regime_map(bench: list[dict] | None, rebound: bool = False) -> dict[str, bool]:
+    """날짜 → 매수 허용인지: 지수 종가가 200일선 이상 (그날 종가 기준, 다음 날 매수에 적용).
+    rebound 면 200일선 아래여도 종가가 20일선 이상이면 허용 (반등 확인)."""
     out = {}
     if not bench:
         return out
     closes = [b["close"] for b in bench]
-    run_sum = 0.0
+    run_sum = s20 = 0.0
     for i, b in enumerate(bench):
         run_sum += closes[i]
+        s20 += closes[i]
         if i >= 200:
             run_sum -= closes[i - 200]
+        if i >= 20:
+            s20 -= closes[i - 20]
         if i >= 199:
-            out[b["date"]] = closes[i] >= run_sum / 200
+            ok = closes[i] >= run_sum / 200
+            out[b["date"]] = ok or (rebound and closes[i] >= s20 / 20)
     return out
 
 
@@ -149,7 +154,7 @@ def run(cfg, data: dict[str, list[dict]], names: dict[str, str] | None = None, *
     budget, per, maxpos = float(cfg.total_krw), float(cfg.max_per_position_krw), int(cfg.max_positions)
     core_budget = budget * max(0.0, min(90.0, float(core_pct or 0))) / 100
     sat_budget = budget - core_budget
-    regime = _regime_map(bench) if market_filter else {}
+    regime = _regime_map(bench, rebound=market_filter == "rebound") if market_filter else {}
     core_map = {b["date"]: b for b in (core_bars or [])} if core_budget else {}
     core = {"qty": 0, "cost": 0.0, "last": 0.0}
     ind_cache = ind_cache if ind_cache is not None else {}
@@ -396,7 +401,7 @@ def run_job(cfg, broker, days: int, stop_pct: float, take_pct: float, symbols: l
     """데이터를 받아(캐시) 백테스트하고 결과를 저장. 전략 옵션을 안 주면 설정값."""
     from . import strategy
     sg = strategy.settings(cfg)
-    market_filter = sg["market_filter"] if market_filter is None else market_filter
+    market_filter = strategy.filter_mode(sg) if market_filter is None else market_filter
     core_pct = sg["core_pct"] if core_pct is None else core_pct
     signal_mode = sg["signal"] if signal_mode is None else signal_mode
     max_hold = sg["max_hold_days"] if max_hold is None else max_hold
@@ -420,11 +425,12 @@ def run_job(cfg, broker, days: int, stop_pct: float, take_pct: float, symbols: l
 # ── 자동 비교 (여러 조건을 한 번에) ──────────────────────────
 # full: 코어-위성까지 넓게 / short: 단기 매매 전용 (코어 0%, 전략 4가지 × 짧은 손절·익절 × 최대 보유일)
 GRID = {"signal": ["trend"], "stop": [-5, -8, -12, "atr2"], "take": [10, 20, 35], "min_hold": [2, 7],
-        "max_hold": [0], "market_filter": [False, True], "core_pct": [0, 70], "guard": [False, True]}
+        "max_hold": [0], "market_filter": [False, True, "rebound"], "core_pct": [0, 70], "guard": [False, True]}
 SHORT_GRID = {"signal": ["trend", "dip", "breakout", "volume"], "stop": [-3, -5, -8, "atr2"], "take": [5, 7, 10, 15],
-              "min_hold": [1], "max_hold": [0, 5, 10], "market_filter": [False, True], "core_pct": [0],
+              "min_hold": [1], "max_hold": [0, 5, 10], "market_filter": [False, True, "rebound"], "core_pct": [0],
               "guard": [False, True]}       # guard = 보호 규칙(추격 차단·돌파 실패 정리·이익 보호·재매수 대기) 끔/켬
 # stop 의 "atr2" = 손절을 ‘ATR14 × 2’로 (종목마다 평소 흔들림에 맞춘 손절, 2~15% 사이)
+# market_filter 의 "rebound" = 시장 필터 + 반등 확인 (200일선 아래여도 지수가 20일선 위면 매수)
 GRIDS = {"full": GRID, "short": SHORT_GRID}
 
 
