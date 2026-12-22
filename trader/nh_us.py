@@ -1,6 +1,6 @@
 """NH투자증권(나무) 해외주식 — 미국 주식 래퍼.
 
-필드명은 공식 명세(gbstock openapi.json, 명세 261015) 기준.
+필드명은 공식 명세(gbstock, 명세 261218) 기준.
   - 종목코드 = 티커(AAPL), 국가코드 200(미국)
   - 증거금 통화: 원화(2)로 주문하면 달러 환전 없이 원화로 바로 매수 (config [us] margin_currency)
   - 모의투자·운영 모두 제공. 시세는 국내와 같은 방식으로 실전 서버에서 조회한다(공개 데이터).
@@ -180,7 +180,7 @@ class NHUSBroker(NHBroker):
         d0 = date.fromisoformat(day)
         for d in (d0, d0 + timedelta(days=1), d0 - timedelta(days=1)):   # 한국/뉴욕 날짜 차이
             data = self._post("/gbstock/inquiry/v1/unexecuted", {
-                "orr_dt": d.strftime("%Y%m%d"), "act_no": self.account, "oss_sby_dit_cd": "0", "sot_dit": "0",
+                "orr_dt": d.strftime("%Y%m%d"), "act_no": self.account, "sby_dit_cd": "0", "sot_dit": "0",
                 "ost_cns_dit": "0", "orr_no": int(_num(order_no))})
             rows = data.get("Output_0") or []
             if isinstance(rows, dict):
@@ -190,8 +190,10 @@ class NHUSBroker(NHBroker):
                 break
         else:
             return None
+        if "cns_qty" not in r:      # 명세가 또 바뀌면 '0주 체결'로 오해하지 않고 오류로 알린다
+            raise BrokerError("체결 조회 응답에 체결수량(cns_qty)이 없습니다 — 증권사 명세 변경 가능성")
         filled, open_q, can = int(_num(r.get("cns_qty"))), int(_num(r.get("ny_cns_orr_qty"))), int(_num(r.get("can_qty")))
-        rej = str(r.get("oss_ato_orr_sts_cd") or "").strip() == "2"
+        rej = str(r.get("ato_orr_sts_cd") or "").strip() == "2"
         state = ("rejected" if rej and not filled else "filled" if filled >= int(qty)
                  else "canceled" if can or (open_q == 0 and filled < int(qty)) else "partial" if filled else "open")
         return OrderFill(filled, _f(r.get("cns_pr")), open_q, state)

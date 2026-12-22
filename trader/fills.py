@@ -44,6 +44,22 @@ def market_today(market: str) -> str:
     return datetime.now(tz).date().isoformat()
 
 
+FAIL_ALERT = 3
+
+
+def _alert_failing(j, cfg, o: dict, err, notify) -> None:
+    """같은 주문의 체결 확인이 계속 실패하면 한 번만 알림 — 그동안 봇은 산 주식을 몰라 손절·익절을 못 건다."""
+    if not notify:
+        return
+    key = f"fillerr_{cfg.ledger}_{o['rowid']}"
+    n = int(j.get(key) or 0) + 1
+    j.set(key, str(n))
+    if n == FAIL_ALERT:
+        side = "매수" if o["side"] == "BUY" else "매도"
+        notify("orders", f"⚠ {o['name']} {side} 주문의 체결 확인이 {n}번 연속 실패했어요 — 확인될 때까지 봇 장부에 "
+                         f"반영되지 않아 이 주문 수량은 손절·익절 감시 밖이에요. 증권사 앱에서 확인해 주세요.\n({err})")
+
+
 def reconcile(j, cfg, broker, say=print, cancel_before: str | None = None, notify=None) -> int:
     """대기 중인 주문을 확인. cancel_before(ISO 시각)보다 먼저 낸 미체결 주문은 취소. 반환: 처리한 주문 수"""
     if not supported(broker) or cfg.mode == "dry":
@@ -56,7 +72,10 @@ def reconcile(j, cfg, broker, say=print, cancel_before: str | None = None, notif
             f = broker.order_status(o["order_no"], o["code"], o["side"], o["qty"], o["est_price"], day)
         except Exception as e:  # noqa: BLE001
             say(f"⚠ 체결 확인 실패 ({o['name']}): {e}")
+            _alert_failing(j, cfg, o, e, notify)
             continue
+        if j.get(f"fillerr_{cfg.ledger}_{o['rowid']}"):
+            j.set(f"fillerr_{cfg.ledger}_{o['rowid']}", "")
         prev = float(o.get("filled_qty") or 0)
         if f is None:
             if day < today:
